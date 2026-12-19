@@ -278,11 +278,11 @@ if page == "Overview":
     else: st.info("No timetable has been imported yet. Open Data & Upload to get started.")
 
 elif page == "AI Assistant" or st.session_state.pop("nav_to_chat", False):
-    st.markdown("<div class='eyebrow'>NATURAL-LANGUAGE QUERY</div><h1>AI Assistant</h1><p class='small-muted'>Ask about schedules, faculty availability, or room availability. The assistant uses the existing Gemini tool-calling workflow.</p>", unsafe_allow_html=True)
+    st.markdown("<div class='eyebrow'>NATURAL-LANGUAGE QUERY</div><h1>AI Assistant</h1><p class='small-muted'>Ask about schedules, faculty availability, or room availability. Try “What about Tuesday?” after a schedule or room question. Follow-ups use up to four recent exchanges.</p>", unsafe_allow_html=True)
     if not db_ready:
         st.warning("The timetable database is empty. Import a validated Excel workbook in Data & Upload first.")
     client = ensure_client()
-    if client is None: st.warning("Gemini API key not configured. Add GEMINI_API_KEY to your local .env file to enable AI queries.")
+    if client is None: st.info("Schedule, room and lab examples work offline. Other questions require GEMINI_API_KEY.")
     if "chat_history" not in st.session_state: st.session_state.chat_history = []
     for item in st.session_state.chat_history:
         with st.chat_message(item["role"]): st.markdown(item["content"])
@@ -292,19 +292,28 @@ elif page == "AI Assistant" or st.session_state.pop("nav_to_chat", False):
         for i, prompt in enumerate(prompts):
             if pcols[i%2].button(prompt, key=f"example_{i}", use_container_width=True):
                 st.session_state.pending_prompt = prompt; st.rerun()
-    prompt = st.chat_input("Ask about faculty, classrooms, labs, or divisions…", disabled=(not db_ready or client is None))
+    prompt = st.chat_input("Ask about faculty, classrooms, labs, or divisions…", disabled=not db_ready)
     prompt = prompt or st.session_state.pop("pending_prompt", None)
     if prompt:
         st.session_state.chat_history.append({"role":"user","content":prompt})
         with st.chat_message("user"): st.markdown(prompt)
         with st.chat_message("assistant"):
             with st.spinner("Checking the timetable database…"):
-                try: answer = ask_agent(client, prompt)
-                except Exception as exc: answer = f"I couldn't complete that request. Check your API key, model access, and connection.\n\nTechnical detail: `{exc}`"
+                turns = st.session_state.get("assistant_turns", [])
+                try:
+                    answer = ask_agent(client, prompt, turns)
+                except ValueError as exc:
+                    answer = str(exc)
+                except Exception:
+                    answer = "I couldn't complete that request. Check your API key, model access, and connection."
+                else:
+                    st.session_state.assistant_turns = (turns + [{"question": prompt, "answer": answer}])[-4:]
             st.markdown(answer)
         st.session_state.chat_history.append({"role":"assistant","content":answer})
     if st.session_state.chat_history and st.button("Clear conversation"):
-        st.session_state.chat_history = []; st.rerun()
+        st.session_state.chat_history = []
+        st.session_state.assistant_turns = []
+        st.rerun()
 
 elif page == "Timetable":
     st.markdown("<div class='eyebrow'>SCHEDULE EXPLORER</div><h1>Timetable</h1><p class='small-muted'>Browse the currently imported schedule. Period numbers follow the source workbook.</p>", unsafe_allow_html=True)
@@ -333,6 +342,8 @@ elif page == "Data & Upload":
                 tmp.write(uploaded.getvalue()); temp_path = Path(tmp.name)
             with st.spinner("Validating workbook and importing records…"):
                 import_workbook(temp_path, validate_only=False)
+            st.session_state.chat_history = []
+            st.session_state.assistant_turns = []
             st.success("Workbook imported successfully. Dashboard data has been refreshed.")
             st.rerun()
         except Exception as exc: st.error(f"Import failed. Existing imported records were not partially replaced.\n\n{exc}")

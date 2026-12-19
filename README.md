@@ -94,6 +94,12 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-Open the local URL printed by Streamlit (usually `http://localhost:8501`). Add `GEMINI_API_KEY` to `.env` to enable the AI Assistant. The Overview, Timetable, and Data & Upload pages can be used without an API key; natural-language AI queries require Gemini access.
+Open the local URL printed by Streamlit (usually `http://localhost:8501`). Add `GEMINI_API_KEY` to `.env` to enable the AI Assistant. The Overview, Timetable, and Data & Upload pages can be used without an API key; common schedule and room questions also run locally. Other prompts require Gemini.
 
 The upload page expects the same validated workbook format as the existing importer: `Faculty`, `Rooms`, and `Timetable` sheets. Periods are numbered; no clock-time conversion is assumed.
+
+### Conversation memory and offline queries
+
+Try `SY A Monday`, then `What about Tuesday?`, or ask `Is H309 free on Monday in period 2?` followed by `And period 4?`. Recognized requests query the current database without calling Gemini. For other requests, Gemini receives up to four earlier exchanges (300 characters per question and 500 per answer) and can make up to three tool rounds.
+
+Memory belongs to the current Streamlit session or CLI process. Use **Clear conversation** or type `/clear` in the CLI to reset it. Run `python -m unittest test_conversation` to test without a key.
